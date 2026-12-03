@@ -77,6 +77,8 @@ class App:
         self.reference_image = None
         self.probe_image = None
         self.gallery = {}
+        self.gallery_photos = {}
+        self.gallery_window = None
         self.generation = 0
         self.threshold = calibrated_threshold()
         self.threshold_text = tk.StringVar(value=f"{self.threshold:.5f}")
@@ -128,14 +130,20 @@ class App:
         ttk.Button(actions, text="Сравнить 1:1", style="Primary.TButton",
                    command=self.compare).pack(side="left")
         ttk.Button(actions, text="Поиск 1:N", command=self.search).pack(side="left", padx=8)
+        ttk.Button(actions, text="Просмотр галереи", command=self.show_gallery).pack(side="left")
         tk.Label(actions, text="Порог", bg=BG, fg=INK).pack(side="left", padx=(11, 5))
         entry = ttk.Entry(actions, textvariable=self.threshold_text, width=9)
         entry.pack(side="left")
         entry.bind("<Return>", lambda _: self.apply_threshold())
         ttk.Button(actions, text="Применить", command=self.apply_threshold).pack(side="left", padx=5)
-        tk.Label(actions, text="Камера №", bg=BG, fg=INK).pack(side="left", padx=(9, 4))
-        ttk.Spinbox(actions, from_=0, to=9, width=3, textvariable=self.camera_index).pack(side="left")
-        tk.Checkbutton(actions, text="Автопроверка видео", variable=self.auto, bg=BG,
+        camera_controls = tk.Frame(root, bg=BG)
+        camera_controls.grid(row=5, column=0, sticky="ew", padx=24, pady=(0, 10))
+        tk.Label(camera_controls, text="Индекс камеры", bg=BG, fg=INK).pack(side="left")
+        ttk.Spinbox(camera_controls, from_=0, to=9, width=3,
+                    textvariable=self.camera_index).pack(side="left", padx=6)
+        tk.Label(camera_controls, text="0 — первая камера, 1 — следующая. Выберите индекс и нажмите «Камера».",
+                 bg=BG, fg=MUTED).pack(side="left")
+        tk.Checkbutton(camera_controls, text="Автопроверка видео", variable=self.auto, bg=BG,
                        activebackground=BG, fg=INK).pack(side="right")
 
         result = tk.Frame(root, bg=PANEL, padx=15, pady=11)
@@ -289,8 +297,64 @@ class App:
             return
         name = simpledialog.askstring("Галерея", "Имя или метка участника", parent=self.root)
         if name and name.strip():
-            self.gallery[name.strip()] = self.reference.embedding
+            self._store_reference(name.strip())
             self._status("Галерея обновлена", f"Записей в памяти этой сессии  {len(self.gallery)}")
+
+    def _store_reference(self, name):
+        self.gallery[name] = self.reference.embedding
+        self.gallery_photos[name] = self.reference_image.copy()
+        if self.gallery_window is not None and self.gallery_window.winfo_exists():
+            self._refresh_gallery()
+
+    def show_gallery(self):
+        if self.gallery_window is not None and self.gallery_window.winfo_exists():
+            self.gallery_window.lift()
+            return
+        window = self.gallery_window = tk.Toplevel(self.root)
+        window.title("Загруженные фотографии галереи")
+        window.geometry("760x540")
+        window.minsize(580, 400)
+        window.configure(bg=BG)
+        window.grid_columnconfigure(1, weight=1)
+        window.grid_rowconfigure(1, weight=1)
+        self.gallery_count = tk.Label(window, bg=BG, fg=INK, anchor="w")
+        self.gallery_count.grid(row=0, column=0, columnspan=2, sticky="ew", padx=14, pady=12)
+        participants = tk.Frame(window, bg=BG)
+        participants.grid(row=1, column=0, sticky="ns", padx=(14, 8))
+        participants.grid_rowconfigure(0, weight=1)
+        self.gallery_list = tk.Listbox(participants, width=24, exportselection=False,
+                                       font=("Segoe UI", 11))
+        self.gallery_list.grid(row=0, column=0, sticky="ns")
+        scrollbar = ttk.Scrollbar(participants, command=self.gallery_list.yview)
+        scrollbar.grid(row=0, column=1, sticky="ns")
+        self.gallery_list.configure(yscrollcommand=scrollbar.set)
+        self.gallery_preview = Preview(window, "Галерея пуста. Загрузите документ и нажмите «Добавить в галерею».")
+        self.gallery_preview.configure(wraplength=300)
+        self.gallery_preview.grid(row=1, column=1, sticky="nsew", padx=(0, 14))
+        tk.Label(window, text="Выберите участника слева. Фотографии хранятся до закрытия приложения.",
+                 bg=BG, fg=MUTED, wraplength=540).grid(
+                     row=2, column=0, columnspan=2, sticky="w", padx=14, pady=12)
+        self.gallery_list.bind("<<ListboxSelect>>", self._select_gallery_photo)
+        self._refresh_gallery()
+
+    def _refresh_gallery(self):
+        selected = self.gallery_list.curselection()
+        name = self.gallery_list.get(selected[0]) if selected else None
+        self.gallery_list.delete(0, tk.END)
+        names = list(self.gallery)
+        for participant in names:
+            self.gallery_list.insert(tk.END, participant)
+        self.gallery_count.configure(text=f"Загружено участников — {len(names)}")
+        if names:
+            index = names.index(name) if name in names else 0
+            self.gallery_list.selection_set(index)
+            self.gallery_list.see(index)
+        self._select_gallery_photo()
+
+    def _select_gallery_photo(self, event=None):
+        selected = self.gallery_list.curselection()
+        name = self.gallery_list.get(selected[0]) if selected else None
+        self.gallery_preview.show(self.gallery_photos.get(name))
 
     def _identify(self, face):
         name, score = max(
@@ -425,10 +489,10 @@ class App:
             if kind == "video":
                 self._start_stream(str(DEMO / "stream.avi"))
             elif kind == "gallery":
-                self.gallery["Участник А"] = self.reference.embedding
+                self._store_reference("Участник А")
 
                 def enroll_second():
-                    self.gallery["Участник Б"] = self.reference.embedding
+                    self._store_reference("Участник Б")
                     self._load_image(probe, reference=False, after=self.search)
 
                 self._load_image(DEMO / "different.jpg", reference=True, after=enroll_second)

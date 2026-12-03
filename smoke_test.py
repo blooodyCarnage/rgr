@@ -54,9 +54,27 @@ def main():
 
     try:
         wait_for(root, lambda: app.analyzer is not None)
+        app.show_gallery()
+        root.update()
+        assert app.gallery_list.size() == 0
+        assert app.gallery_preview.original is None
         check("match", "Лица совпадают", "match", capture=True)
         check("different", "Лица не совпадают", "different")
         check("gallery", "Найдено совпадение — Участник А", "gallery")
+        assert app.gallery_list.size() == 2
+        assert set(app.gallery_photos) == set(app.gallery)
+        app.gallery_list.selection_clear(0, tk.END)
+        app.gallery_list.selection_set(1)
+        app._select_gallery_photo()
+        assert app.gallery_preview.original is app.gallery_photos["Участник Б"]
+        app._store_reference("Участник Б")
+        assert app.gallery_list.size() == 2
+        app.gallery_window.destroy()
+        app.show_gallery()
+        root.update()
+        assert app.gallery_list.size() == 2
+        app.gallery_window.destroy()
+        results["gallery_view"] = "Empty, populated, selection, replacement and reopening passed"
         check("video", "Лица совпадают", "video_match", capture=True)
         wait_for(root, lambda: status() == "Лица не совпадают")
         results["video_different"] = str(app.details.cget("text"))

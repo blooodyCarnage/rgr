@@ -2,6 +2,7 @@
   "match": "Сходство 0.5097   ·   Порог 0.15507",
   "different": "Сходство 0.0103   ·   Порог 0.15507",
   "gallery": "Лучшее сходство 0.5097   ·   Порог 0.15507   ·   Галерея 2",
+  "gallery_view": "Empty, populated, selection, replacement and reopening passed",
   "video_match": "Сходство 0.5072   ·   Порог 0.15507",
   "video_different": "Сходство 0.0118   ·   Порог 0.15507",
   "video_frames": 120,
